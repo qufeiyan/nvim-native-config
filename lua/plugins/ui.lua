@@ -36,6 +36,14 @@ require("gruvbox").setup({
     palette_overrides = {},
     overrides = {
         Pmenu = { link = "Normal" },
+        -- 虚化诊断前景色：inline 诊断文字(tiny-inline-diagnostic)和诊断浮窗标签
+        -- 都用鲜亮的 DiagnosticXxx（link 到 GruvboxRed/Yellow/Blue/Aqua），跟正文
+        -- (#ebdbb2) 亮色太近难区分。这里换成 gruvbox 暗色板 (neutral)。
+        -- sign 图标 / 下划线走 GruvboxRedSign / GruvboxRedUnderline，不受影响。
+        DiagnosticError = { fg = "#cc241d", italic = true },
+        DiagnosticWarn = { fg = "#d79921", italic = true },
+        DiagnosticInfo = { fg = "#458588" },
+        DiagnosticHint = { fg = "#689d6a" },
     },
     dim_inactive = false,
     transparent_mode = true,
@@ -389,106 +397,306 @@ vim.pack.add({
     { src = "https://github.com/rmagatti/auto-session" },
 })
 
-vim.api.nvim_create_autocmd("VimEnter", {
-    once = true,
-    callback = function()
-        vim.o.sessionoptions = "blank,buffers,curdir,folds,help,tabpages,winsize,winpos,terminal,localoptions"
-        -- sidekick CLI sessions live in a tmux/zellij session and are shown in a
-        -- Neovim terminal (`zellij attach` / `tmux attach`). Those terminals can't
-        -- be restored by `:mksession`, so we close them on save and re-attach the
-        -- underlying mux session after restore.
-        local sidekick_restore = {}
+vim.o.sessionoptions = "blank,buffers,curdir,folds,help,tabpages,winsize,winpos,terminal,localoptions"
+-- sidekick CLI sessions live in a tmux/zellij session and are shown in a
+-- Neovim terminal (`zellij attach` / `tmux attach`). Those terminals can't
+-- be restored by `:mksession`, so we close them on save and re-attach the
+-- underlying mux session after restore.
+local sidekick_restore = {}
+-- 最近一次看到的 CLI 窗口布局(宽度/是否在最右列),按 session id 缓存。
+-- 用户经常先 `q` 关掉 CLI 窗口再退出 nvim,此时 pre_save 拿不到窗口
+-- (s.win == nil),只能靠这里缓存的历史值来还原上次的宽度和位置。
+local sidekick_layout = {}
+-- 最近一次含 CLI 窗口的完整布局(所有窗口从左到右的宽度+是否 CLI)。
+-- 多窗口场景下 open_win(split="right") 会把整行等分重排、冲掉文件窗口宽度,
+-- 恢复后按这个布局重放所有窗口宽度即可还原文件窗口的原始比例。
+local sidekick_full_layout = nil
+-- 实际写进 session 文件的完整布局(保存时捕获)。
+local sidekick_saved_layout = nil
 
-        require("auto-session").setup({
-            -- The following are already the default values, no need to provide them if these are already the settings you want.
-            session_lens = {
-                picker = "snacks", -- "telescope"|"snacks"|"fzf"|"select"|nil Pickers are detected automatically but you can also manually choose one. Falls back to vim.ui.select
-                mappings = {
-                    -- Mode can be a string or a table, e.g. {"i", "n"} for both insert and normal mode
-                    delete_session = { "i", "<C-d>" },
-                    alternate_session = { "i", "<C-s>" },
-                    copy_session = { "i", "<C-y>" },
-                },
+-- 按屏幕列从左到右排序当前 tabpage 的窗口 id。
+local function sorted_wins()
+    local ws = {}
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local pos = vim.fn.win_screenpos(w)
+        if pos[2] > 0 then
+            ws[#ws + 1] = { w = w, col = pos[2] }
+        end
+    end
+    table.sort(ws, function(a, b)
+        return a.col < b.col
+    end)
+    local ids = {}
+    for _, e in ipairs(ws) do
+        ids[#ids + 1] = e.w
+    end
+    return ids
+end
 
-                picker_opts = {
-                    -- For Snacks, you can set layout options here, see:
-                    -- https://github.com/folke/snacks.nvim/blob/main/docs/picker.md#%EF%B8%8F-layouts
-                    --
-                    preset = "dropdown",
-                    preview = false,
-                    layout = {
-                        width = 0.4,
-                        height = 0.4,
-                    },
-                },
+-- 捕获整个 tabpage 从左到右所有窗口的宽度,并标记是否为 CLI 窗口。
+local function capture_full_layout()
+    local layout = {}
+    for _, w in ipairs(sorted_wins()) do
+        layout[#layout + 1] = {
+            width = vim.api.nvim_win_get_width(w),
+            cli = vim.w[w].sidekick_cli ~= nil,
+        }
+    end
+    return layout
+end
 
-                -- Telescope only: If load_on_setup is false, make sure you use `:AutoSession search` to open the picker as it will initialize everything first
-                load_on_setup = true,
-            },
-            auto_restore_last_session = true,
-            suppressed_dirs = { "~/", "~/Dev", "~/Documents", "~/Desktop", "~/Projects", "~/Downloads", "/" },
+-- 布局是否「干净」:至少有一个 CLI 窗口,且所有 CLI 窗口都在最右(中间不夹文件窗口)。
+-- 用来过滤掉瞬时/残留窗口造成的脏布局,避免写进 session。
+local function layout_is_clean(layout)
+    local seen_cli = false
+    for _, e in ipairs(layout) do
+        if e.cli then
+            seen_cli = true
+        elseif seen_cli then
+            return false
+        end
+    end
+    return seen_cli
+end
 
-            -- Record the attached sidekick CLI sessions, then close their
-            -- terminal buffers so `:mksession` doesn't save them as dead terminals.
-            pre_save_cmds = {
-                function()
-                    sidekick_restore = {}
-                    local ok, Session = pcall(require, "sidekick.cli.session")
-                    if ok then
-                        for _, s in pairs(Session.attached()) do
-                            sidekick_restore[#sidekick_restore + 1] = {
-                                tool = s.tool.name,
-                                cwd = s.cwd,
-                                backend = s.mux_backend,
-                            }
-                        end
-                    end
-                    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-                        if vim.bo[buf].filetype == "sidekick_terminal" then
-                            vim.api.nvim_buf_delete(buf, { force = true })
-                        end
-                    end
-                end,
-            },
-            -- Persist which sessions to re-attach, alongside the session itself.
-            save_extra_data = function()
-                if #sidekick_restore == 0 then
-                    return nil
-                end
-                -- Wrap in an object so the JSON ends with `}` instead of `]`.
-                -- auto-session escapes this with a `[[...]]` long string, and a
-                -- trailing `]` (from a bare JSON array) would collide with the
-                -- closing `]]` and break the generated `:lua` line.
-                return vim.json.encode({ sidekick = sidekick_restore })
-            end,
-            restore_extra_data = function(_, data)
-                local ok, decoded = pcall(vim.json.decode, data)
-                sidekick_restore = (ok and decoded and decoded.sidekick) or {}
-            end,
-            -- Re-attach the CLI sessions after the session is fully restored.
-            post_restore_cmds = {
-                function()
-                    if #sidekick_restore == 0 then
-                        return
-                    end
-                    local ok, Session = pcall(require, "sidekick.cli.session")
-                    if not ok then
-                        return
-                    end
-                    vim.schedule(function()
-                        Session.setup()
-                        for _, info in ipairs(sidekick_restore) do
-                            Session.attach(Session.new({ tool = info.tool, cwd = info.cwd, backend = info.backend }))
-                        end
-                    end)
-                end,
-            },
-        })
-        vim.keymap.set("n", "<leader>sr", ":AutoSession search<CR>", { desc = "Session search" })
-        vim.keymap.set("n", "<leader>ss", ":AutoSession save<CR>", { desc = "Save Session" })
-        vim.keymap.set("n", "<leader>sa", ":AutoSession toggle<CR>", { desc = "Toggle Session" })
+-- 用保存的完整布局重放所有窗口宽度。返回是否成功(窗口数量需匹配)。
+local function replay_full_layout()
+    if not sidekick_saved_layout or #sidekick_saved_layout == 0 then
+        return false
+    end
+    local wins = sorted_wins()
+    if #wins ~= #sidekick_saved_layout then
+        return false
+    end
+    -- 校验窗口身份(CLI/文件)与保存布局一致,避免把宽度套到错误的窗口上。
+    for i, w in ipairs(wins) do
+        if (vim.w[w].sidekick_cli ~= nil) ~= sidekick_saved_layout[i].cli then
+            return false
+        end
+    end
+    -- 先全部解锁,再从右往左锁宽(最左窗口吃掉剩余),保证总宽守恒、精确还原。
+    for _, w in ipairs(wins) do
+        vim.wo[w].winfixwidth = false
+    end
+    for i = #wins, 2, -1 do
+        vim.wo[wins[i]].winfixwidth = true
+        pcall(vim.api.nvim_win_set_width, wins[i], sidekick_saved_layout[i].width)
+    end
+    -- 最终只让 CLI 窗口保持 winfixwidth,文件窗口保持可伸缩。
+    for _, w in ipairs(wins) do
+        vim.wo[w].winfixwidth = (vim.w[w].sidekick_cli ~= nil)
+    end
+    return true
+end
+
+local function cache_sidekick_layout()
+    -- 只有 CLI 窗口在场时才刷新完整布局,这样 q 掉 CLI 后缓存仍保留最后一次含 CLI 的布局。
+    local has_cli = false
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.w[w].sidekick_cli then
+            has_cli = true
+            break
+        end
+    end
+    if has_cli then
+        local layout = capture_full_layout()
+        if layout_is_clean(layout) then
+            sidekick_full_layout = layout
+        end
+    end
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local sid = vim.w[w].sidekick_session_id
+        if sid and vim.w[w].sidekick_cli and vim.api.nvim_win_is_valid(w) then
+            local pos = vim.fn.win_screenpos(w)
+            -- 不在当前 tab 的窗口 screenpos 为 0,跳过
+            if pos[2] > 0 then
+                local width = vim.api.nvim_win_get_width(w)
+                sidekick_layout[sid] = {
+                    width = width,
+                    rightmost = (pos[2] + width - 1) >= vim.o.columns - 1,
+                }
+            end
+        end
+    end
+end
+
+-- sidekick 在 nvim_open_win 返回后才写 w:sidekick_session_id,所以
+-- WinNew 回调里先 vim.schedule 一次,等 w: 变量就绪后再记录。
+-- BufWinLeave:CLI 窗口被关闭(q 隐藏)前一刻 CLI 窗口还在,能抓到隐藏前的
+-- 完整布局;只在该 buffer 是 sidekick 终端时处理,避免普通切换无谓刷新。
+vim.api.nvim_create_autocmd({ "WinNew", "WinEnter", "WinLeave", "WinResized", "TabEnter", "BufWinLeave" }, {
+    group = vim.api.nvim_create_augroup("sidekick_layout_cache", { clear = true }),
+    callback = function(args)
+        if args.event == "BufWinLeave" and vim.bo[args.buf].filetype ~= "sidekick_terminal" then
+            return
+        end
+        cache_sidekick_layout()
+        vim.schedule(cache_sidekick_layout)
     end,
 })
+
+require("auto-session").setup({
+    -- The following are already the default values, no need to provide them if these are already the settings you want.
+    session_lens = {
+        picker = "snacks", -- "telescope"|"snacks"|"fzf"|"select"|nil Pickers are detected automatically but you can also manually choose one. Falls back to vim.ui.select
+        mappings = {
+            -- Mode can be a string or a table, e.g. {"i", "n"} for both insert and normal mode
+            delete_session = { "i", "<C-d>" },
+            alternate_session = { "i", "<C-s>" },
+            copy_session = { "i", "<C-y>" },
+        },
+
+        picker_opts = {
+            -- For Snacks, you can set layout options here, see:
+            -- https://github.com/folke/snacks.nvim/blob/main/docs/picker.md#%EF%B8%8F-layouts
+            --
+            preset = "dropdown",
+            preview = false,
+            layout = {
+                width = 0.4,
+                height = 0.4,
+            },
+        },
+
+        -- Telescope only: If load_on_setup is false, make sure you use `:AutoSession search` to open the picker as it will initialize everything first
+        load_on_setup = true,
+    },
+    auto_restore_last_session = true,
+    suppressed_dirs = { "~/", "~/Dev", "~/Documents", "~/Desktop", "~/Projects", "~/Downloads", "/" },
+
+    -- Record the attached sidekick CLI sessions, then close their
+    -- terminal buffers so `:mksession` doesn't save them as dead terminals.
+    pre_save_cmds = {
+        function()
+            sidekick_restore = {}
+            sidekick_saved_layout = nil
+            local ok, Session = pcall(require, "sidekick.cli.session")
+            if ok then
+                local entries = {}
+                for _, s in pairs(Session.attached()) do
+                    -- 优先用当前真实窗口;窗口已隐藏时退回缓存里的最后布局。
+                    local win = s.win
+                    local width, rightmost, col = nil, false, nil
+                    if win and vim.api.nvim_win_is_valid(win) then
+                        width = vim.api.nvim_win_get_width(win)
+                        local pos = vim.fn.win_screenpos(win)
+                        if pos[2] > 0 then
+                            col = pos[2]
+                            rightmost = (pos[2] + width - 1) >= vim.o.columns - 1
+                        end
+                        sidekick_layout[s.id] = { width = width, rightmost = rightmost }
+                    else
+                        local cached = sidekick_layout[s.id]
+                        if cached then
+                            width, rightmost = cached.width, cached.rightmost
+                        end
+                    end
+                    entries[#entries + 1] = {
+                        col = col,
+                        info = {
+                            tool = s.tool.name,
+                            cwd = s.cwd,
+                            backend = s.mux_backend,
+                            width = width,
+                            rightmost = rightmost,
+                        },
+                    }
+                end
+                -- 按屏幕列排序,让 attach 顺序与 layout 的左到右顺序一致
+                -- (Session.attached() 用 pairs 遍历,顺序不确定)。
+                table.sort(entries, function(a, b)
+                    if a.col and b.col then
+                        return a.col < b.col
+                    end
+                    if a.col then
+                        return true
+                    end
+                    if b.col then
+                        return false
+                    end
+                    return false
+                end)
+                for _, e in ipairs(entries) do
+                    sidekick_restore[#sidekick_restore + 1] = e.info
+                end
+            end
+            -- 记录完整布局(文件+CLI 从左到右的宽度),供恢复后重放。必须在关闭
+            -- terminal buffer 之前捕获,否则文件窗口会被等分重排、丢失原始宽度。
+            if #sidekick_restore > 0 then
+                local live = capture_full_layout()
+                if layout_is_clean(live) then
+                    sidekick_saved_layout = live -- 保存时 CLI 仍开着,以实时布局为准
+                elseif sidekick_full_layout then
+                    sidekick_saved_layout = sidekick_full_layout -- 已 q 掉 CLI,回退缓存
+                end
+            end
+            for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+                if vim.bo[buf].filetype == "sidekick_terminal" then
+                    vim.api.nvim_buf_delete(buf, { force = true })
+                end
+            end
+        end,
+    },
+    -- Persist which sessions to re-attach, alongside the session itself.
+    save_extra_data = function()
+        if #sidekick_restore == 0 then
+            return nil
+        end
+        -- Wrap in an object so the JSON ends with `}` instead of `]`.
+        -- auto-session escapes this with a `[[...]]` long string, and a
+        -- trailing `]` (from a bare JSON array) would collide with the
+        -- closing `]]` and break the generated `:lua` line.
+        return vim.json.encode({ sidekick = sidekick_restore, layout = sidekick_saved_layout })
+    end,
+    restore_extra_data = function(_, data)
+        local ok, decoded = pcall(vim.json.decode, data)
+        sidekick_restore = (ok and decoded and decoded.sidekick) or {}
+        sidekick_saved_layout = (ok and decoded and decoded.layout) or nil
+    end,
+    -- Re-attach the CLI sessions after the session is fully restored.
+    post_restore_cmds = {
+        function()
+            if #sidekick_restore == 0 then
+                return
+            end
+            local ok, Session = pcall(require, "sidekick.cli.session")
+            if not ok then
+                return
+            end
+            vim.schedule(function()
+                Session.setup()
+                local cli_wins = {}
+                for _, info in ipairs(sidekick_restore) do
+                    local s = Session.attach(Session.new({ tool = info.tool, cwd = info.cwd, backend = info.backend }))
+                    local win = s and s.win
+                    if win and vim.api.nvim_win_is_valid(win) then
+                        -- 固定到最右全高(侧栏布局);宽度交给最后的统一重放。
+                        local width = info.width or math.floor(vim.o.columns / 2)
+                        width = math.min(width, math.max(20, vim.o.columns - 20))
+                        local rightmost = info.width == nil or info.rightmost ~= false
+                        if rightmost then
+                            pcall(vim.api.nvim_win_call, win, function()
+                                vim.cmd.wincmd("L")
+                            end)
+                        end
+                        cli_wins[#cli_wins + 1] = { win = win, width = width }
+                    end
+                end
+                -- 统一重放完整布局(文件+CLI 宽度)。数量不匹配(如老数据/隐藏保存)时
+                -- 回退到只按 CLI 条目设宽,保持旧的单窗口行为。
+                if not replay_full_layout() then
+                    for _, e in ipairs(cli_wins) do
+                        pcall(vim.api.nvim_win_set_width, e.win, e.width)
+                        vim.wo[e.win].winfixwidth = true
+                    end
+                end
+            end)
+        end,
+    },
+})
+vim.keymap.set("n", "<leader>sr", ":AutoSession search<CR>", { desc = "Session search" })
+vim.keymap.set("n", "<leader>ss", ":AutoSession save<CR>", { desc = "Save Session" })
+vim.keymap.set("n", "<leader>sa", ":AutoSession toggle<CR>", { desc = "Toggle Session" })
 
 vim.pack.add({
     { src = "https://github.com/stevearc/aerial.nvim" },

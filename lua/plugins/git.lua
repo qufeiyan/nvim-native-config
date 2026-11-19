@@ -89,21 +89,21 @@ vim.api.nvim_create_autocmd("BufReadPost", {
                 end
 
                 -- Navigation
-                map("n", "]c", function()
+                map("n", "]h", function()
                     if vim.wo.diff then
                         vim.cmd.normal({ "]c", bang = true })
                     else
                         gitsigns.nav_hunk("next")
                     end
-                end, { desc = "Go to next/prev hunk" })
+                end, { desc = "Go to next hunk" })
 
-                map("n", "[c", function()
+                map("n", "[h", function()
                     if vim.wo.diff then
                         vim.cmd.normal({ "[c", bang = true })
                     else
                         gitsigns.nav_hunk("prev")
                     end
-                end, { desc = "Go to next/prev hunk" })
+                end, { desc = "Go to prev hunk" })
 
                 -- Actions
                 map("n", "<leader>gs", gitsigns.stage_hunk, { desc = "Stage Hunk" })

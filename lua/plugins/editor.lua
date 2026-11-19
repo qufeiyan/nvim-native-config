@@ -31,17 +31,35 @@ vim.api.nvim_create_autocmd("FileType", {
         require("tiny-inline-diagnostic").setup({
             -- Choose a preset style for diagnostic appearance
             -- Available: "modern", "classic", "minimal", "powerline", "ghost", "simple", "nonerdfont", "amongus"
-            preset = "modern",
+            preset = "powerline",
             -- Make diagnostic background transparent
-            transparent_bg = true,
+            transparent_bg = false,
             -- Make cursorline background transparent for diagnostics
-            transparent_cursorline = false,
+            transparent_cursorline = true,
+
+            -- Customize highlight groups for colors
+            -- Use Neovim highlight group names or hex colors like "#RRGGBB"
+            hi = {
+                error = "DiagnosticError", -- Highlight for error diagnostics
+                warn = "DiagnosticWarn", -- Highlight for warning diagnostics
+                info = "DiagnosticInfo", -- Highlight for info diagnostics
+                hint = "DiagnosticHint", -- Highlight for hint diagnostics
+                arrow = "NonText", -- Highlight for the arrow pointing to diagnostic
+                background = "CursorLine", -- Background highlight for diagnostics
+                mixing_color = "Normal", -- Color to blend background with (or "None")
+            },
+
             signs = {
+                -- left = "",
+                -- right = "",
+                -- diag = "●",
+                -- arrow = "    ",
+                -- up_arrow = "    ",
                 vertical = " │",
                 vertical_end = " └",
             },
             blend = {
-                factor = 0.1,
+                factor = 0.6,
             },
             options = {
                 multilines = {
@@ -91,7 +109,7 @@ vim.api.nvim_create_autocmd("FileType", {
                 },
             },
         })
-        -- vim.diagnostic.open_float = require("tiny-inline-diagnostic.override").open_float
+        vim.diagnostic.open_float = require("tiny-inline-diagnostic.override").open_float
 
         vim.keymap.set("n", "<leader>de", "<cmd>TinyInlineDiag enable<cr>", { desc = "Enable diagnostics" })
         vim.keymap.set("n", "<leader>dd", "<cmd>TinyInlineDiag disable<cr>", { desc = "Disable diagnostics" })

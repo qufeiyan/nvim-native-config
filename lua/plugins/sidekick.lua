@@ -6,6 +6,17 @@ vim.pack.add({
     { src = "https://github.com/folke/sidekick.nvim" },
 })
 
+-- sidekick 的 zellij mux 会在 nvim 终端里再启一层 zellij。
+-- 内层改用去掉了 Ctrl-p 绑定的配置,避免它吞掉 opencode 的命令面板键;
+-- 外层 zellij 已经启动,不受这个环境变量影响,仍使用主配置。
+-- 注意:外层仍按主配置把 Ctrl-p 当作 pane 模式,使用时先按 Ctrl-g 锁定外层。
+if vim.env.ZELLIJ then
+    local zellij_cfg = vim.fn.expand("~/.config/zellij/sidekick.kdl")
+    if vim.fn.filereadable(zellij_cfg) == 1 then
+        vim.env.ZELLIJ_CONFIG_FILE = zellij_cfg
+    end
+end
+
 require("sidekick").setup({
     -- Next Edit Suggestions need the official `copilot-language-server`
     -- (`npm i -g @github/copilot-language-server`) plus `:LspCopilotSignIn`.
@@ -23,7 +34,8 @@ require("sidekick").setup({
         picker = "snacks", -- we already have snacks.nvim
         win = {
             layout = "right",
-            split = { width = 80 },
+            -- width = 0：sidekick 会把 0 当作“未指定”，交给 Neovim 默认等分
+            split = { width = 0 },
             keys = {
                 -- `q` 只在 normal 模式生效，需先退出终端模式（内置 `<c-\><c-n>`）再按；
                 -- 终端模式下直接关窗口用 `<c-.>`，退回上个窗口用 `<c-z>`。
@@ -34,8 +46,7 @@ require("sidekick").setup({
                 stopinsert = false,
             },
         },
-        -- Persist CLI sessions so they survive leaving the terminal window.
-        -- Both tmux and zellij are installed; default to tmux unless inside zellij.
+        -- Persist CLI sessions so they survive leaving the terminal window. Both tmux and zellij are installed; default to tmux unless inside zellij.
         mux = {
             backend = vim.env.ZELLIJ and "zellij" or "tmux",
             enabled = true,
