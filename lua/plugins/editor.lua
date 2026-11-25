@@ -46,7 +46,9 @@ vim.api.nvim_create_autocmd("FileType", {
                 hint = "DiagnosticHint", -- Highlight for hint diagnostics
                 arrow = "NonText", -- Highlight for the arrow pointing to diagnostic
                 background = "CursorLine", -- Background highlight for diagnostics
-                mixing_color = "Normal", -- Color to blend background with (or "None")
+                -- 混色目标用 CursorLine：主题是透明的，Normal 没有底色，插件会退回
+                -- 纯黑混色，底色会变成很浓的暗红。混 CursorLine 底色更柔和。
+                mixing_color = "CursorLine", -- Color to blend background with (or "None")
             },
 
             signs = {
@@ -59,7 +61,9 @@ vim.api.nvim_create_autocmd("FileType", {
                 vertical_end = " └",
             },
             blend = {
-                factor = 0.6,
+                -- 诊断底色浓度：越低越接近 CursorLine 底色，0.1 几乎只剩一点色相
+                -- （注意：0 会让插件直接关掉底色）
+                factor = 0.1,
             },
             options = {
                 multilines = {

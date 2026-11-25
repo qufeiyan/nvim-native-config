@@ -76,30 +76,52 @@ vim.api.nvim_create_autocmd({ "BufReadPost" }, {
     end,
 })
 
-local reset_overseerlist_width = function()
-    for _, win in ipairs(vim.api.nvim_list_wins()) do
+-- Keep the Overseer dock at the size it was created with. Vim redistributes
+-- split sizes on every window open/close (e.g. opening a bottom terminal
+-- shrinks the dock from 8 rows to 5), and overseer only sets its size once in
+-- create_overseer_window(), so it drifts after every layout change.
+local restore_overseerlist_size = function()
+    local list_win
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
         local buf = vim.api.nvim_win_get_buf(win)
-        local ft = vim.api.nvim_get_option_value("filetype", { buf = buf })
-        if ft == "OverseerList" then
-            local target_width = math.floor(vim.o.columns * 0.2)
-            vim.api.nvim_win_set_width(win, target_width)
+        if vim.api.nvim_get_option_value("filetype", { buf = buf }) == "OverseerList" then
+            list_win = win
             break
         end
     end
+    if not list_win then
+        return
+    end
+
+    local layout = require("overseer.layout")
+    local conf = require("overseer.config").task_list
+    if conf.direction == "bottom" then
+        local target_height = layout.calculate_height(nil, conf)
+        if vim.api.nvim_win_get_height(list_win) ~= target_height then
+            vim.api.nvim_win_set_height(list_win, target_height)
+        end
+    else
+        local target_width = layout.calculate_width(nil, conf)
+        if vim.api.nvim_win_get_width(list_win) ~= target_width then
+            vim.api.nvim_win_set_width(list_win, target_width)
+        end
+    end
 end
+
+-- Run after Vim has finished the split/close, otherwise our size is overwritten.
+vim.api.nvim_create_autocmd({ "WinNew", "WinClosed" }, {
+    callback = function()
+        vim.schedule(restore_overseerlist_size)
+    end,
+})
+
 vim.api.nvim_create_autocmd("VimResized", {
     pattern = "*",
     callback = function()
-        -- File buffers
-        vim.cmd("wincmd =") -- Equalize window sizes
-
-        -- DAP UI
-        -- custom_utils.func_on_window('dapui_stacks', function()
-        --     require 'dapui'.open({ reset = true })
-        -- end)
-
-        -- OverseerList
-        reset_overseerlist_width()
+        -- 不要在这里 `wincmd =`:终端缩放时把所有窗口等宽化会破坏编辑区
+        -- 与 CLI 侧栏的比例。窗口宽度由 ui.lua 中的比例缩放逻辑处理,
+        -- 这里只恢复 overseer dock 的固定高度。
+        restore_overseerlist_size()
     end,
 })
 

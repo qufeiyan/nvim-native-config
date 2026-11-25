@@ -467,11 +467,7 @@ function M.setup()
     local function t(fn)
         return function()
             if vim.fn.mode() == "t" then
-                vim.api.nvim_feedkeys(
-                    vim.api.nvim_replace_termcodes("<C-\\><C-n>", true, false, true),
-                    "n",
-                    false
-                )
+                vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-\\><C-n>", true, false, true), "n", false)
                 vim.schedule(fn)
                 return
             end
@@ -498,6 +494,7 @@ function M.setup()
 
     -- Terminal mode: <C-;> quick toggle
     vim.keymap.set({ "n", "t" }, "<C-S-;>", t(M.toggle), { desc = "Toggle terminal" })
+    -- vim.keymap.set({ "n", "t" }, "<C-;>", t(M.toggle), { desc = "Toggle terminal" })
 
     -- Terminal mode: <C-t> prefix
     vim.keymap.set("t", "<C-t>t", t(M.toggle), { desc = "Toggle terminal" })

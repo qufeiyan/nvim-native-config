@@ -63,6 +63,9 @@ require("sidekick").setup({
     },
 })
 
+-- CLI 窗口的比例缩放统一由 lua/plugins/ui.lua 的布局逻辑处理
+-- (那里能同时保存/恢复文件窗口宽度,避免只缩放 CLI 导致文件窗口被等宽化)。
+
 local function cli()
     return require("sidekick.cli")
 end

@@ -1,6 +1,19 @@
 vim.pack.add({
     { src = "https://github.com/nvim-mini/mini.statusline" },
 })
+
+-- 状态栏自定义分组：全部 link 到主题高亮，切换主题时颜色自动跟随，
+-- 不写死具体色值。ColorScheme 后重建，避免 onedark 这类主题 hi clear 后丢失。
+local function statusline_highlight()
+    vim.api.nvim_set_hl(0, "SidekickCLI", { link = "DiagnosticOk" })
+    vim.api.nvim_set_hl(0, "CopilotInfo", { link = "DiagnosticInfo" })
+    vim.api.nvim_set_hl(0, "AttachedLSPInfo", { link = "Constant" })
+    vim.api.nvim_set_hl(0, "Scrollbar", { link = "Special" })
+    vim.api.nvim_set_hl(0, "@ClockInfo", { link = "Scrollbar" })
+    vim.api.nvim_set_hl(0, "@Overseer", { link = "Scrollbar" })
+    vim.api.nvim_set_hl(0, "Breadcrumb", { link = "Constant" })
+end
+
 local function statusline_setup()
     local attached_lsp = {}
     local copilot = nil
@@ -29,7 +42,8 @@ local function statusline_setup()
     })
 
     -- sidekick: 已连接的 CLI 会话（tmux / zellij 里仍在跑的 AI 工具）
-    vim.api.nvim_set_hl(0, "SidekickCLI", { fg = "#b8bb26", italic = true })
+    -- 自定义状态栏分组统一 link 到主题的高亮，切换主题时颜色自动跟随
+    statusline_highlight()
 
     local sl = require("mini.statusline")
     sl.setup({
@@ -159,8 +173,6 @@ local function statusline_setup()
                 end
 
                 local lsp = section_lsp({ trunc_width = 75 })
-                vim.api.nvim_set_hl(0, "CopilotInfo", { fg = "#61AfEF" })
-                vim.api.nvim_set_hl(0, "AttachedLSPInfo", { fg = "#d3869b", italic = true })
 
                 local function section_location(args)
                     if sl.is_truncated(args.trunc_width) then
@@ -186,8 +198,6 @@ local function statusline_setup()
                     return string.rep(sbar[i], 2)
                 end
                 local bar = section_scrollbar()
-                vim.api.nvim_set_hl(0, "Scrollbar", { fg = "#fe8019", bg = "none" })
-                vim.api.nvim_set_hl(0, "@ClockInfo", { link = "Scrollbar" })
 
                 local location = section_location({ trunc_width = 75 })
 
@@ -228,7 +238,36 @@ local function statusline_setup()
                 end
 
                 local overseer = section_overseer({ trunc_width = 80 })
-                vim.api.nvim_set_hl(0, "@Overseer", { link = "Scrollbar" })
+
+                -- 面包屑：当前所在语法节点（treesitter），只显示两级
+                local function section_breadcrumb(args)
+                    if sl.is_truncated(args.trunc_width) then
+                        return ""
+                    end
+                    local buf = vim.api.nvim_get_current_buf()
+                    if vim.bo[buf].buftype ~= "" then
+                        return ""
+                    end
+                    local crumbs = require("utils.treesitter_container").get_breadcrumb(
+                        buf,
+                        vim.fn.line("."),
+                        2,
+                        vim.fn.col(".") - 1
+                    )
+                    if #crumbs == 0 then
+                        return ""
+                    end
+
+                    -- 参考 lualine/nvim-navic：由外到内、每级都带图标，
+                    -- 分隔符用 " > "（navic 默认值）
+                    local sep = " > "
+                    local parts = {}
+                    for i = #crumbs, 1, -1 do
+                        table.insert(parts, crumbs[i].icon .. crumbs[i].name)
+                    end
+                    return table.concat(parts, sep)
+                end
+                local breadcrumb = section_breadcrumb({ trunc_width = 80 })
 
                 -- Usage of `MiniStatusline.combine_groups()` ensures highlighting and
                 -- correct padding with spaces between groups (accounts for 'missing'
@@ -240,6 +279,7 @@ local function statusline_setup()
                     { hl = "CopilotInfo", strings = { copilot or "" } },
                     "%<", -- Mark general truncate point
                     { hl = "MiniStatuslineFilename", strings = { filename } },
+                    { hl = "Breadcrumb", strings = { breadcrumb } },
                     "%=", -- End left alignment
                     { hl = "@Overseer", strings = { overseer } },
                     { hl = "AttachedLSPInfo", strings = { lsp } },
@@ -265,5 +305,13 @@ vim.api.nvim_create_autocmd("VimEnter", {
         vim.defer_fn(function()
             statusline_setup()
         end, 100)
+    end,
+})
+
+-- 主题切换后重建自定义分组（onedark 等主题会 hi clear）
+vim.api.nvim_create_autocmd("ColorScheme", {
+    group = vim.api.nvim_create_augroup("StatuslineHighlight", { clear = true }),
+    callback = function()
+        statusline_highlight()
     end,
 })

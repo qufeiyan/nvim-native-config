@@ -83,6 +83,37 @@ local function get_icon(node_type)
 	return ICON_FALLBACK
 end
 
+---@param node_type string
+---@return boolean
+local function is_identifier_type(node_type)
+	return node_type == "identifier"
+		or node_type == "name"
+		or node_type == "property_identifier"
+		or node_type:find("_identifier$") ~= nil -- type_identifier, field_identifier etc.
+end
+
+---Resolve the real name node from a child, unwrapping Rust `generic_type`
+---wrappers that hide the identifier (`impl<'a> Server<'a>` -> `Server`).
+---@param node TSNode
+---@return TSNode|nil
+local function unwrap_name_node(node)
+	local current = node
+	while current and current:type() == "generic_type" do
+		local next_node
+		for child in current:iter_children() do
+			if child:named() and child:type() ~= "type_arguments" and child:type() ~= "type_parameters" then
+				next_node = child
+				break
+			end
+		end
+		current = next_node
+	end
+	if current and is_identifier_type(current:type()) then
+		return current
+	end
+	return nil
+end
+
 ---Extract the name identifier from a container node
 ---@param node TSNode
 ---@param buf integer
@@ -91,14 +122,9 @@ local function get_name(node, buf)
 	-- Pass 1: direct identifier children (Lua, Rust, Python, Go)
 	for child in node:iter_children() do
 		if child:named() then
-			local t = child:type()
-			if
-				t == "identifier"
-				or t == "name"
-				or t == "property_identifier"
-				or t:find("_identifier$") -- type_identifier, field_identifier etc.
-			then
-				return vim.treesitter.get_node_text(child, buf)
+			local name_node = unwrap_name_node(child)
+			if name_node then
+				return vim.treesitter.get_node_text(name_node, buf)
 			end
 		end
 	end
@@ -106,7 +132,7 @@ local function get_name(node, buf)
 	for child in node:iter_children() do
 		if child:named() and child:type():find("declarator") then
 			for gchild in child:iter_children() do
-				if gchild:named() and (gchild:type() == "identifier" or gchild:type():find("_identifier$")) then
+				if gchild:named() and is_identifier_type(gchild:type()) then
 					return vim.treesitter.get_node_text(gchild, buf)
 				end
 			end
@@ -124,14 +150,16 @@ local function get_name(node, buf)
 	return nil
 end
 
----Find the enclosing container at a buffer position
+---Resolve the deepest TSNode at a buffer position, or nil
 ---@param buf integer
 ---@param lnum integer 1-based line number
----@return {name:string, icon:string}|nil
-function M.get_container(buf, lnum)
+---@param col integer|nil 0-based column, defaults to 0
+---@return TSNode|nil
+local function node_at(buf, lnum, col)
 	if not buf or buf == 0 then
 		return nil
 	end
+	col = col or 0
 
 	if not vim.api.nvim_buf_is_loaded(buf) then
 		local ok = pcall(vim.fn.bufload, buf)
@@ -151,7 +179,15 @@ function M.get_container(buf, lnum)
 	end
 
 	local row = lnum - 1
-	local node = tree:root():descendant_for_range(row, 0, row, 0)
+	return tree:root():descendant_for_range(row, col, row, col)
+end
+
+---Find the enclosing container at a buffer position
+---@param buf integer
+---@param lnum integer 1-based line number
+---@return {name:string, icon:string}|nil
+function M.get_container(buf, lnum)
+	local node = node_at(buf, lnum)
 	if not node then
 		return nil
 	end
@@ -169,6 +205,39 @@ function M.get_container(buf, lnum)
 	end
 
 	return nil
+end
+
+---Collect enclosing containers (innermost first) up to max_levels
+---@param buf integer
+---@param lnum integer 1-based line number
+---@param max_levels integer|nil default 2
+---@param col integer|nil 0-based column, defaults to 0
+---@return {name:string, icon:string}[]
+function M.get_breadcrumb(buf, lnum, max_levels, col)
+	max_levels = max_levels or 2
+	if max_levels <= 0 then
+		return {}
+	end
+
+	local result = {}
+	local node = node_at(buf, lnum, col)
+	if not node then
+		return result
+	end
+
+	local current = node
+	while current and #result < max_levels do
+		local t = current:type()
+		if is_container(t) then
+			local name = get_name(current, buf)
+			if name then
+				table.insert(result, { name = name, icon = get_icon(t) })
+			end
+		end
+		current = current:parent()
+	end
+
+	return result
 end
 
 return M

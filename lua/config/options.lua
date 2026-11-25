@@ -51,6 +51,12 @@ vim.opt.wildignore:append({ "*/node_modules/*" })
 vim.opt.splitbelow = true     -- Put new windows below current
 vim.opt.splitright = true     -- Put new windows right of current
 vim.opt.splitkeep = "cursor"
+-- 关闭窗口时不要把其它窗口等宽化:编辑区/CLI 侧栏/overseer dock 的比例
+-- 由 plugins/ui.lua 显式维护,equalalways 会把它们全冲掉。
+vim.opt.equalalways = false
+-- 'winwidth' 默认 20 会把当前窗口强制撑到 20 列,终端缩小到 120 列时
+-- 侧栏比例会被它拉歪;宽度完全由 plugins/ui.lua 按比例控制。
+vim.opt.winwidth = 1
 
 vim.opt.jumpoptions = "stack"
 

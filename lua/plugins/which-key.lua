@@ -15,6 +15,13 @@ wk.setup({
         ["<BS>"] = "BS",
         ["<ESC>"] = "ESC",
     },
+    -- Neovim 0.11+ 自带 <C-w><C-d>（<C-w>d 的别名）。which-key 优先执行真实映射，
+    -- 所以 <C-w> 弹窗里的 <C-d> 会触发诊断而不是滚动。只把它从 which-key 的树里
+    -- 过滤掉：映射本身保留，弹窗里按 d 仍然是同一个诊断功能。
+    filter = function(mapping)
+        local lhs = mapping.lhs
+        return lhs ~= "<C-W><C-D>" and lhs ~= "<C-w><C-d>" and lhs ~= "\23\4"
+    end,
     icons = {
         breadcrumb = "»",
         separator = "→",
@@ -48,9 +55,10 @@ wk.setup({
             { pattern = "terminal", icon = " ", color = "red" },
 
             -- ── Session ─────────────────────────────────────────────────
-            { pattern = "Toggle", icon = "󰔡 ", color = "azure" },
+            -- desc 会被 which-key 小写化后再匹配，pattern 必须用小写
+            { pattern = "^toggle session", icon = "󰔡 ", color = "azure" },
             { pattern = "search", icon = " ", color = "azure" },
-            { pattern = "Save", icon = "󰳻 ", color = "azure" },
+            { pattern = "^save session", icon = "󰳻 ", color = "azure" },
 
             -- ── Diagnostics（必须在 buffer 之前，否则 [d/]d 会误配 buffer 图标）──
             { pattern = "diagnostic", icon = "󱖫 ", color = "green" },
@@ -222,6 +230,7 @@ wk.setup({
             -- ── 中文描述（misc.lua 等） ──────────────────────────────────
 
             { pattern = "颜色", icon = " ", color = "cyan" },
+            { pattern = "主题", icon = " ", color = "cyan" },
             { pattern = "预览", icon = " ", color = "cyan" },
             { pattern = "统计", icon = "󰈈 ", color = "cyan" },
             { pattern = "日志", icon = "󰈕 ", color = "cyan" },
@@ -255,6 +264,8 @@ wk.add({
 
     -- Git
     { "<leader>g", group = "git", icon = { icon = "󰊢 ", color = "green" } },
+    -- gitsigns 的 gtb/gtw 会隐式生成 <leader>gt 分组；显式声明才有描述和图标
+    { "<leader>gt", group = "toggle", icon = { icon = "󰔡 ", color = "azure" } },
 
     -- Overseer
     { "<leader>r", group = "overseer", icon = { icon = "󰙴 ", color = "orange" } },

@@ -310,6 +310,24 @@ test("Rust fn: name + function icon", function()
 	vim.api.nvim_buf_delete(buf, { force = true })
 end)
 
+test("Rust generic impl: name not lifetime", function()
+	local buf = new_buf({
+		"pub struct Server<'a> {",
+		"    socket_addr: &'a str,",
+		"}",
+		"impl<'a> Server<'a> {",
+		"    pub fn new(socket_addr: &'a str) -> Self {",
+		"        Server { socket_addr }",
+		"    }",
+		"}",
+	}, "rust")
+
+	local got = M.get_breadcrumb(buf, 6, 2)
+	assert_eq(got[1].name, "new")
+	assert_eq(got[2].name, "Server")
+	vim.api.nvim_buf_delete(buf, { force = true })
+end)
+
 -- ============================================================
 -- Suite 7: Multiple Buffers
 -- ============================================================
@@ -439,7 +457,7 @@ end)
 -- Summary
 -- ============================================================
 local n_failed = #failures
-local n_total = 27
+local n_total = 28
 
 print(string.format(
 	"\n%s %d passed, %d failed",
