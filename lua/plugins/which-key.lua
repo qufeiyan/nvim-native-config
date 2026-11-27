@@ -7,6 +7,10 @@ wk.setup({
     preset = "helix",
     -- preset = "modern"
     -- preset = "classic"
+    -- 默认 max=25 行会把 <C-w> 这类大分组截断成需要滚动的列表。
+    win = {
+        height = { min = 4, max = 0.9 },
+    },
     replace = {
         ["<space>"] = "SPC",
         ["<leader>"] = "SPC",
@@ -315,14 +319,31 @@ wk.add({
     { "<C-W>", group = "window", icon = { icon = " ", color = "blue" } },
     { "gr", group = "references", icon = { icon = "󰌹 ", color = "blue" } },
 
-    -- <C-w> 补全 presets 未覆盖的常用窗口命令（desc 供上面的 rules 出图标）
+    -- <C-w> 补全 presets 未覆盖的窗口命令。内置命令不是真实 keymap，
+    -- which-key 只能靠这里显式声明；纯别名（CTRL-J、方向键等）不重复列出。
     {
         mode = { "n", "x" },
         { "<C-w>c", desc = "Close window" },
         { "<C-w>n", desc = "New window" },
         { "<C-w>p", desc = "Previous window" },
+        { "<C-w>P", desc = "Go to preview window" },
         { "<C-w>b", desc = "Move cursor to bottom-right window" },
         { "<C-w>t", desc = "Move cursor to top-left window" },
         { "<C-w>r", desc = "Rotate windows" },
+        { "<C-w>R", desc = "Rotate windows upwards" },
+        { "<C-w>W", desc = "Go to next window (alternative order)" },
+        { "<C-w>f", desc = "Split window at file under cursor" },
+        { "<C-w>F", desc = "Split window vertically at file under cursor" },
+        { "<C-w>z", desc = "Close preview window" },
+        { "<C-w>]", desc = "Split window at tag under cursor" },
+        { "<C-w>}", desc = "Preview tag under cursor" },
+        { "<C-w>^", desc = "Split window and edit alternate file" },
+        { "<C-w>g", group = "go to", icon = { icon = "󰁔 ", color = "blue" } },
+        { "<C-w>gf", desc = "Go to file under cursor in new tab" },
+        { "<C-w>gF", desc = "Go to file and line under cursor in new tab" },
+        { "<C-w>gt", desc = "Go to next tab" },
+        { "<C-w>gT", desc = "Go to previous tab" },
+        { "<C-w>g]", desc = "Go to tag under cursor (select)" },
+        { "<C-w>g}", desc = "Preview tag under cursor (jump)" },
     },
 })
