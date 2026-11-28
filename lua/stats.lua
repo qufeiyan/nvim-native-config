@@ -25,7 +25,10 @@ end
 --- 声明过（即配置文件被 require），并不代表真正被 require 加载。
 --- 这里以 package.loaded 中是否存在该插件的模块为准，判定插件是否「真正加载」。
 function M.stats()
-    local plugins = vim.pack.get()
+    -- info = false：默认的 info = true 会为每个插件跑 `git` 查询版本/状态
+    -- （59 个插件约 700ms+）。这里只用到 path / spec.name / active，
+    -- 不需要 git 信息，否则在 VimEnter 里做统计会直接拖慢启动。
+    local plugins = vim.pack.get(nil, { info = false })
     local stats = {
         total = #plugins, -- 磁盘上受 vim.pack 管理的全部插件
         active = 0, -- 已声明（vim.pack.add 被调用）
@@ -114,9 +117,12 @@ end, { desc = "显示插件加载统计信息" })
 
 vim.api.nvim_create_autocmd("VimEnter", {
     callback = function()
+        -- 先记时间再统计：stats() 自身有开销（遍历 package.loaded），
+        -- 放在 elapsed() 之前会把统计耗时算进启动时间，虚高。
+        local elapsed = M.elapsed()
         local stats = M.stats()
         local msg =
-            string.format("⚡ Neovim loaded %d/%d plugins 󰏖 in %.2fms", stats.loaded, stats.active, M.elapsed())
+            string.format("⚡ Neovim loaded %d/%d plugins 󰏖 in %.2fms", stats.loaded, stats.active, elapsed)
         -- vim.notify(msg)
         vim.env.NVIM_STARTUP = msg
     end,
