@@ -132,7 +132,17 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
--- Restart nvim: force-stop all LSP clients first, then delegate to native :restart.
+-- Restart nvim: force-stop all LSP clients, save the session through
+-- auto-session, then restart with `:restart!`.
+--
+-- Neovim 0.12.5 起 `:restart`（不带 !）会用内置的 mksession 自行保存/恢复会话,
+-- 完全不经过 auto-session 的 pre_save_cmds / save_extra_data。sidekick 的
+-- terminal buffer 因此被原样写进临时会话,重启后以普通 :terminal 重建:
+-- filetype 为空、没有 sidekick_cli 标记,ui.lua 的侧栏/宽度恢复逻辑认不出来,
+-- 还会多起一个 tmux 会话。所以这里自己走 auto-session 的保存流程(它会剥掉
+-- terminal buffer 并记下 CLI 信息),用 `:restart!` 跳过内置会话,重启后再由
+-- auto-session 恢复;恢复命令放在 [command] 位置,确保 UI 已经 attach,
+-- 窗口宽度按真实列数换算。
 local function nvim_restart()
     -- Refuse to restart if any file buffer has unsaved changes.
     local unsaved = {}
@@ -155,8 +165,21 @@ local function nvim_restart()
     for _, client in ipairs(vim.lsp.get_clients()) do
         client:stop(true)
     end
-    -- Native :restart stops nvim, starts a new server, and reattaches all UIs.
-    vim.cmd("restart")
+
+    -- is_autosave: 让 pre_save_cmds 返回 false 时真的跳过保存,避免在只有
+    -- dashboard 的情况下用空会话覆盖已有会话。
+    local saved = false
+    local ok, AutoSession = pcall(require, "auto-session")
+    if ok then
+        local called, result = pcall(AutoSession.save_session, nil, { is_autosave = true, show_message = false })
+        saved = called and result == true
+    end
+
+    if saved then
+        vim.cmd("restart! AutoSession restore")
+    else
+        vim.cmd("restart!")
+    end
 end
 
 vim.api.nvim_create_user_command("Restart", nvim_restart, {
