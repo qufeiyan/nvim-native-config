@@ -1599,9 +1599,9 @@ require("auto-session").setup({
         end,
     },
 })
-vim.keymap.set("n", "<leader>sr", ":AutoSession search<CR>", { desc = "Session search" })
+vim.keymap.set("n", "<leader>sf", ":AutoSession search<CR>", { desc = "Search session" })
 vim.keymap.set("n", "<leader>ss", ":AutoSession save<CR>", { desc = "Save Session" })
-vim.keymap.set("n", "<leader>sa", ":AutoSession toggle<CR>", { desc = "Toggle Session" })
+vim.keymap.set("n", "<leader>st", ":AutoSession toggle<CR>", { desc = "Toggle autosave" })
 
 vim.pack.add({
     { src = "https://github.com/stevearc/aerial.nvim" },
