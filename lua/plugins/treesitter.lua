@@ -5,6 +5,11 @@ vim.pack.add({
     { src = "https://github.com/Bekaboo/dropbar.nvim" },
 })
 
+-- dropbar 的 plugin/ 会在第一个 FileType 时用**默认配置**再 setup 一次，
+-- 那一次会给 nofile/dashboard buffer 也挂上 winbar。提前标记已加载，
+-- 让我们下面带过滤逻辑的 setup 成为唯一一次。
+vim.g.loaded_dropbar = true
+
 vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
     -- vim.api.nvim_create_autocmd({ 'VimEnter' }, {
     group = vim.api.nvim_create_augroup("SetupTreesitter", { clear = true }),
@@ -148,6 +153,20 @@ vim.api.nvim_create_autocmd("FileType", {
     once = true,
     callback = function()
         vim.defer_fn(function()
+            -- dashboard / nofile 缓冲区不要显示面包屑：dropbar 默认的 enable
+            -- 对任何 get_parser 不报错的 buffer 都返回 true，而 snacks_dashboard
+            -- 没有文件名，最终会在左上角只剩一个孤零零的文件图标。
+            local function has_no_breadcrumb(buf)
+                if not vim.api.nvim_buf_is_valid(buf) then
+                    return true
+                end
+                return vim.bo[buf].buftype == "nofile"
+                    or vim.bo[buf].buftype == "help"
+                    or vim.bo[buf].filetype == "snacks_dashboard"
+                    or vim.api.nvim_buf_get_name(buf) == ""
+            end
+
+            local default_bar_enable = require("dropbar.configs").opts.bar.enable
             require("dropbar").setup({
                 icons = {
                     enable = true,
@@ -157,7 +176,46 @@ vim.api.nvim_create_autocmd("FileType", {
                         end,
                     },
                 },
+                bar = {
+                    enable = function(buf, win, info)
+                        local b = buf == 0 and vim.api.nvim_get_current_buf() or buf
+                        if has_no_breadcrumb(b) then
+                            return false
+                        end
+                        return default_bar_enable(buf, win, info)
+                    end,
+                },
             })
+
+            -- 从普通文件切到 dashboard/nofile buffer 时，窗口上还留着上一个文件的
+            -- 面包屑（winbar 是 window-local），这里主动清掉。
+            local function clear_nofile_winbar(buf)
+                if not has_no_breadcrumb(buf) then
+                    return
+                end
+                for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+                    if vim.api.nvim_win_is_valid(win) and vim.wo[win].winbar ~= "" then
+                        vim.wo[win].winbar = ""
+                    end
+                end
+            end
+
+            vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter", "FileType" }, {
+                group = vim.api.nvim_create_augroup("DropbarClearNoFile", { clear = true }),
+                callback = function(args)
+                    clear_nofile_winbar(args.buf)
+                end,
+            })
+            -- enew 之后再 set buftype=nofile 之类的迟到改动不会触发上面的事件。
+            vim.api.nvim_create_autocmd("OptionSet", {
+                group = "DropbarClearNoFile",
+                pattern = "buftype",
+                callback = function()
+                    clear_nofile_winbar(vim.api.nvim_get_current_buf())
+                end,
+            })
+            clear_nofile_winbar(vim.api.nvim_get_current_buf())
+
             local dropbar_api = require("dropbar.api")
             vim.keymap.set("n", "<Leader>;", dropbar_api.pick, { desc = "Pick symbols in winbar" })
             vim.keymap.set("n", "[;", dropbar_api.goto_context_start, { desc = "Go to start of current context" })
