@@ -147,3 +147,95 @@ vim.api.nvim_create_autocmd("BufReadPost", {
         })
     end,
 })
+
+-- 当前 buffer 的 git hunks 列表（Snacks picker）
+-- Enter 跳转，<C-s> 暂存，<C-r> 还原
+local function git_hunk_picker()
+    local gitsigns = require("gitsigns")
+    local bufnr = vim.api.nvim_get_current_buf()
+    local hunks = gitsigns.get_hunks(bufnr)
+
+    if not hunks or #hunks == 0 then
+        vim.notify("No git hunks in current buffer", vim.log.levels.INFO)
+        return
+    end
+
+    -- gitsigns 更新符号有 debounce，操作后稍等再刷新，避免读到已失效的缓存
+    local function refresh(picker)
+        vim.defer_fn(function()
+            if picker and not picker.closed then
+                picker:refresh()
+            end
+        end, 150)
+    end
+
+    -- 在 hunk 所属 buffer 中执行 stage/reset
+    -- 常规 hunk 传精确行范围；文件首行删除(added.start==0)时 gitsigns 只认光标定位
+    local function run(picker, item, action)
+        if not item or not vim.api.nvim_buf_is_valid(item.buf) then
+            return
+        end
+        vim.api.nvim_buf_call(item.buf, function()
+            local done = function()
+                refresh(picker)
+            end
+            if item.lstart == 0 then
+                vim.api.nvim_win_set_cursor(0, { 1, 0 })
+                action(nil, nil, done)
+            else
+                action(item.range, nil, done)
+            end
+        end)
+    end
+
+    Snacks.picker({
+        source = "git_hunks",
+        title = "Git Hunks",
+        finder = function()
+            local items = {}
+            for _, h in ipairs(gitsigns.get_hunks(bufnr) or {}) do
+                local lstart = h.added.start
+                local lend = lstart + math.max(h.added.count - 1, 0)
+                -- 优先展示新增行的内容（change hunk 的首行通常是删除的旧行）
+                local first = ""
+                for _, l in ipairs(h.lines or {}) do
+                    if l:sub(1, 1) == "+" then
+                        first = l:sub(2)
+                        break
+                    end
+                end
+                if first == "" then
+                    first = (h.lines and h.lines[1] or ""):gsub("^[-+]", "")
+                end
+                local loc = lstart > 0 and ("L%d"):format(lstart) or "L1"
+                items[#items + 1] = {
+                    buf = bufnr,
+                    pos = { math.max(lstart, 1), 0 }, -- Enter 跳转的位置
+                    lstart = lstart,
+                    range = { lstart, lend },         -- stage/reset 的整段 hunk
+                    text = ("[%s] %-6s %s"):format(h.type, loc, vim.trim(first)),
+                }
+            end
+            return items
+        end,
+        format = "text",
+        win = {
+            input = {
+                keys = {
+                    ["<C-s>"] = { "hunk_stage", mode = { "n", "i" } },
+                    ["<C-r>"] = { "hunk_reset", mode = { "n", "i" } },
+                },
+            },
+        },
+        actions = {
+            hunk_stage = function(picker, item)
+                run(picker, item, gitsigns.stage_hunk)
+            end,
+            hunk_reset = function(picker, item)
+                run(picker, item, gitsigns.reset_hunk)
+            end,
+        },
+    })
+end
+
+vim.keymap.set("n", "<leader>gh", git_hunk_picker, { desc = "Git hunks (Snacks)" })
