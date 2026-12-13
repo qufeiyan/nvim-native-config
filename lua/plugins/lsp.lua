@@ -47,9 +47,10 @@ vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
     end,
 })
 
+-- 这里不能加 once = true：<leader>lh / gd / gD 是 buffer-local 映射，
+-- 只跑第一次 LspAttach 会让之后打开的 buffer 全都没有这些键。
 vim.api.nvim_create_autocmd("LspAttach", {
-    once = true,
-    group = vim.api.nvim_create_augroup("SetupLSP", {}),
+    group = vim.api.nvim_create_augroup("SetupLSP", { clear = true }),
     callback = function(event)
         local client = assert(vim.lsp.get_client_by_id(event.data.client_id))
         -- [inlay hint]
@@ -119,11 +120,15 @@ vim.api.nvim_create_autocmd("LspAttach", {
                 callback = vim.lsp.buf.clear_references,
             })
 
+            -- 每个 buffer 各挂一个 detach 回调。之前用 clear = true 建组，
+            -- 后一个 buffer attach 时会把前一个 buffer 的回调清掉。
             vim.api.nvim_create_autocmd("LspDetach", {
-                group = vim.api.nvim_create_augroup("lsp-detach", { clear = true }),
-                callback = function(event2)
+                buffer = event.buf,
+                once = true,
+                group = highlight_augroup,
+                callback = function()
                     vim.lsp.buf.clear_references()
-                    vim.api.nvim_clear_autocmds({ group = "lsp-highlight", buffer = event2.buf })
+                    vim.api.nvim_clear_autocmds({ group = highlight_augroup, buffer = event.buf })
                 end,
             })
         end
@@ -131,9 +136,16 @@ vim.api.nvim_create_autocmd("LspAttach", {
         vim.api.nvim_set_hl(0, "LspReferenceText", { fg = "#e5c07b", bold = true })
         vim.api.nvim_set_hl(0, "LspReferenceRead", { bg = "#3a4a5a" })
         vim.api.nvim_set_hl(0, "LspReferenceWrite", { bg = "#9a3a5a", italic = true })
+    end,
+})
 
+-- 日志清理只需要在第一次 LSP attach 之后跑一次，单独挂一个 once 回调，
+-- 免得每打开一个文件都检查一遍 lsp.log。
+vim.api.nvim_create_autocmd("LspAttach", {
+    once = true,
+    group = "SetupLSP",
+    callback = function()
         vim.defer_fn(function()
-            -- logfile cleaner
             vim.cmd("LspLogClean")
         end, 1000)
     end,
