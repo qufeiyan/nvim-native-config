@@ -11,14 +11,6 @@ wk.setup({
     win = {
         height = { min = 4, max = 0.9 },
     },
-    replace = {
-        ["<space>"] = "SPC",
-        ["<leader>"] = "SPC",
-        ["<CR>"] = "RET",
-        ["<TAB>"] = "TAB",
-        ["<BS>"] = "BS",
-        ["<ESC>"] = "ESC",
-    },
     -- Neovim 0.11+ 自带 <C-w><C-d>（<C-w>d 的别名）。which-key 优先执行真实映射，
     -- 所以 <C-w> 弹窗里的 <C-d> 会触发诊断而不是滚动。只把它从 which-key 的树里
     -- 过滤掉：映射本身保留，弹窗里按 d 仍然是同一个诊断功能。
@@ -30,6 +22,19 @@ wk.setup({
         breadcrumb = "»",
         separator = "→",
         group = "",
+        -- v3 里键名显示由 icons.keys 控制；旧的扁平 replace 表在 v3 不会生效。
+        keys = {
+            -- Space = "SPC",
+            CR = "RET",
+            Tab = "TAB",
+            BS = "BS",
+            Esc = "ESC",
+            -- 修饰键也改成文字，否则弹窗里会一半图标一半文字（如 󰘴 W vs SPC）
+            C = "C-",
+            M = "M-",
+            S = "S-",
+            D = "D-",
+        },
         -- Icons are resolved from `rules` by matching a Lua pattern against the
         -- LOWERCASED description of a mapping. Rules are tested in order and the
         -- first match wins, so keep the specific ones above the generic ones.
@@ -55,13 +60,16 @@ wk.setup({
             { pattern = "qflist", icon = "󰐥 ", color = "cyan" },
             { pattern = "git", icon = "󰊢 ", color = "green" },
 
+            -- ── Overseer ────────────────────────────────────────────────
+            { pattern = "overseer", icon = "󰙴 ", color = "orange" },
+
             -- ── Terminal ────────────────────────────────────────────────
             { pattern = "terminal", icon = " ", color = "red" },
 
             -- ── Session ─────────────────────────────────────────────────
             -- desc 会被 which-key 小写化后再匹配，pattern 必须用小写
             { pattern = "^toggle session", icon = "󰔡 ", color = "azure" },
-            { pattern = "search", icon = " ", color = "azure" },
+            { pattern = "^search session", icon = " ", color = "azure" },
             { pattern = "^save session", icon = "󰳻 ", color = "azure" },
 
             -- ── Diagnostics（必须在 buffer 之前，否则 [d/]d 会误配 buffer 图标）──
@@ -242,9 +250,17 @@ wk.setup({
     },
     disable = {
         ft = {
+            -- snacks 的浮窗：dashboard 的 ft 是 snacks_dashboard，不是 dashboard
+            "snacks_dashboard",
+            "snacks_input",
+            "snacks_layout_box",
+            "snacks_notif",
+            "snacks_notif_history",
             "snacks_picker_input",
             "snacks_picker_list",
+            "snacks_picker_preview",
             "snacks_terminal",
+            "snacks_win_help",
             "TelescopePrompt",
             "alpha",
             "dashboard",
