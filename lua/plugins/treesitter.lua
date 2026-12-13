@@ -5,6 +5,39 @@ vim.pack.add({
     { src = "https://github.com/Bekaboo/dropbar.nvim" },
 })
 
+-- VSCode 风格 sticky scroll：
+-- - topline：按视口顶行计算，滚动时跟随
+-- - inner：超出上限时优先保留外层作用域（VSCode 默认优先外层）
+-- - multiline_threshold = 1：每个作用域只显示首行，和 VSCode 一致
+-- - max_lines = 6：5 行上下文 + 1 行分隔符，对应 VSCode 默认 maxLineCount=5
+require("treesitter-context").setup({
+    mode = "topline",
+    max_lines = 6,
+    trim_scope = "inner",
+    multiline_threshold = 1,
+    multiwindow = true,
+    min_window_height = 15,
+    line_numbers = true,
+    separator = "─",
+})
+
+vim.keymap.set("n", "[c", function()
+    require("treesitter-context").go_to_context(vim.v.count1)
+end, { silent = true, desc = "go to context" })
+
+local function set_treesitter_context_hl()
+    vim.api.nvim_set_hl(0, "TreesitterContext", { link = "CursorLine" })
+    vim.api.nvim_set_hl(0, "TreesitterContextBottom", { link = "CursorLine" })
+    vim.api.nvim_set_hl(0, "TreesitterContextLineNumber", { link = "LineNr" })
+    vim.api.nvim_set_hl(0, "TreesitterContextSeparator", { link = "Comment" })
+end
+
+set_treesitter_context_hl()
+vim.api.nvim_create_autocmd("ColorScheme", {
+    group = vim.api.nvim_create_augroup("TreesitterContextHighlights", { clear = true }),
+    callback = set_treesitter_context_hl,
+})
+
 -- dropbar 的 plugin/ 会在第一个 FileType 时用**默认配置**再 setup 一次，
 -- 那一次会给 nofile/dashboard buffer 也挂上 winbar。提前标记已加载，
 -- 让我们下面带过滤逻辑的 setup 成为唯一一次。
@@ -39,18 +72,6 @@ vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
                 end)
                 :totable()
             require("nvim-treesitter").install(parsersToInstall)
-            require("treesitter-context").setup({
-                separator = nil,
-                max_lines = 3,
-                multiwindow = true,
-                min_window_height = 15,
-            })
-            vim.api.nvim_set_hl(0, "TreesitterContext", { link = "CursorLine" }) -- remove existing link
-            vim.api.nvim_set_hl(0, "TreesitterContextBottom", { link = "CursorLine" }) -- remove existing link
-            vim.keymap.set("n", "[c", function()
-                require("treesitter-context").go_to_context(vim.v.count1)
-            end, { silent = true, desc = "go to context" })
-
             -- Treesitter 配置完成后，触发自定义事件
             ---@diagnostic disable-next-line: param-type-mismatch
             vim.api.nvim_exec_autocmds("User", { pattern = "TsLoaded" })
