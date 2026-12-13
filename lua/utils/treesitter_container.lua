@@ -207,37 +207,4 @@ function M.get_container(buf, lnum)
 	return nil
 end
 
----Collect enclosing containers (innermost first) up to max_levels
----@param buf integer
----@param lnum integer 1-based line number
----@param max_levels integer|nil default 2
----@param col integer|nil 0-based column, defaults to 0
----@return {name:string, icon:string}[]
-function M.get_breadcrumb(buf, lnum, max_levels, col)
-	max_levels = max_levels or 2
-	if max_levels <= 0 then
-		return {}
-	end
-
-	local result = {}
-	local node = node_at(buf, lnum, col)
-	if not node then
-		return result
-	end
-
-	local current = node
-	while current and #result < max_levels do
-		local t = current:type()
-		if is_container(t) then
-			local name = get_name(current, buf)
-			if name then
-				table.insert(result, { name = name, icon = get_icon(t) })
-			end
-		end
-		current = current:parent()
-	end
-
-	return result
-end
-
 return M

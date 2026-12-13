@@ -239,33 +239,17 @@ local function statusline_setup()
 
                 local overseer = section_overseer({ trunc_width = 80 })
 
-                -- 面包屑：当前所在语法节点（treesitter），只显示两级
+                -- 面包屑：LSP documentSymbol 提供的嵌套上下文（nvim-navic），
+                -- 只对已 attach 的 buffer 生效，没有 LSP 时不显示。
                 local function section_breadcrumb(args)
                     if sl.is_truncated(args.trunc_width) then
                         return ""
                     end
-                    local buf = vim.api.nvim_get_current_buf()
-                    if vim.bo[buf].buftype ~= "" then
+                    local navic = require("nvim-navic")
+                    if not navic.is_available() then
                         return ""
                     end
-                    local crumbs = require("utils.treesitter_container").get_breadcrumb(
-                        buf,
-                        vim.fn.line("."),
-                        2,
-                        vim.fn.col(".") - 1
-                    )
-                    if #crumbs == 0 then
-                        return ""
-                    end
-
-                    -- 参考 lualine/nvim-navic：由外到内、每级都带图标，
-                    -- 分隔符用 " > "（navic 默认值）
-                    local sep = " > "
-                    local parts = {}
-                    for i = #crumbs, 1, -1 do
-                        table.insert(parts, crumbs[i].icon .. crumbs[i].name)
-                    end
-                    return table.concat(parts, sep)
+                    return navic.get_location()
                 end
                 local breadcrumb = section_breadcrumb({ trunc_width = 80 })
 

@@ -1,6 +1,26 @@
 vim.pack.add({
     -- { src = "https://github.com/mason-org/mason.nvim" },
     { src = "https://github.com/neovim/nvim-lspconfig" },
+    { src = "https://github.com/SmiteshP/nvim-navic" },
+})
+
+-- 状态栏面包屑的数据源：走 LSP documentSymbol，取代原先自研的 treesitter 遍历。
+-- auto_attach 只跟随支持 documentSymbolProvider 的 client；同一 buffer 挂多个
+-- 服务时按 preference 取优先者，否则 navic 会对第二个服务反复告警。
+require("nvim-navic").setup({
+    icons = { enabled = true },
+    -- 不启用 navic 自带的 NavicIcons*/NavicText 高亮，交给状态栏的 Breadcrumb 组，
+    -- 这样颜色跟随主题（theme.lua 里统一 link + 透明处理）。
+    highlight = false,
+    separator = " > ",
+    depth_limit = 5,
+    depth_limit_indicator = "…",
+    safe_output = true,
+    lazy_update_context = false,
+    lsp = {
+        auto_attach = true,
+        preference = { "rust_analyzer", "clangd", "basedpyright", "lua_ls" },
+    },
 })
 
 -- require("mason").setup({

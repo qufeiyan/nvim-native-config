@@ -322,9 +322,8 @@ test("Rust generic impl: name not lifetime", function()
 		"}",
 	}, "rust")
 
-	local got = M.get_breadcrumb(buf, 6, 2)
-	assert_eq(got[1].name, "new")
-	assert_eq(got[2].name, "Server")
+	local got = M.get_container(buf, 6)
+	assert_eq(got.name, "new")
 	vim.api.nvim_buf_delete(buf, { force = true })
 end)
 
