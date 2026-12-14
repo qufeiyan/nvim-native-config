@@ -242,7 +242,9 @@ local function statusline_setup()
                 -- 面包屑：LSP documentSymbol 提供的嵌套上下文（nvim-navic），
                 -- 只对已 attach 的 buffer 生效，没有 LSP 时不显示。
                 local function section_breadcrumb(args)
-                    if sl.is_truncated(args.trunc_width) then
+                    -- laststatus=3 时 sl.is_truncated() 用的是整屏宽度，分屏后的窄
+                    -- 窗口仍会显示面包屑。这里按窗口实际宽度判断，小窗口直接隐藏。
+                    if vim.api.nvim_win_get_width(0) < args.trunc_width then
                         return ""
                     end
                     local navic = require("nvim-navic")
@@ -251,7 +253,7 @@ local function statusline_setup()
                     end
                     return navic.get_location()
                 end
-                local breadcrumb = section_breadcrumb({ trunc_width = 80 })
+                local breadcrumb = section_breadcrumb({ trunc_width = 120 })
 
                 -- Usage of `MiniStatusline.combine_groups()` ensures highlighting and
                 -- correct padding with spaces between groups (accounts for 'missing'

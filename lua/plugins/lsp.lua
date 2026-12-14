@@ -12,7 +12,7 @@ require("nvim-navic").setup({
     -- 不启用 navic 自带的 NavicIcons*/NavicText 高亮，交给状态栏的 Breadcrumb 组，
     -- 这样颜色跟随主题（theme.lua 里统一 link + 透明处理）。
     highlight = false,
-    separator = " > ",
+    separator = " › ",
     depth_limit = 5,
     depth_limit_indicator = "…",
     safe_output = true,
